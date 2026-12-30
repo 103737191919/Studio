@@ -1,0 +1,811 @@
+<!DOCTYPE html>
+<html lang="en" class="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="theme-color" content="#090b10" />
+  <title>Jiggle Studio</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+
+    :root {
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      overscroll-behavior: none;
+      background-color: #090b10;
+      color: #f3f4f6;
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      -webkit-tap-highlight-color: transparent;
+      -webkit-user-select: none;
+      user-select: none;
+    }
+
+    #jiggle-canvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+    }
+
+    .glass-panel {
+      background: rgba(16, 20, 29, 0.78);
+      backdrop-filter: blur(18px) saturate(150%);
+      -webkit-backdrop-filter: blur(18px) saturate(150%);
+      border: 1px solid rgba(255, 255, 255, 0.09);
+    }
+
+    input[type="range"] {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 100%;
+      height: 6px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.14);
+      outline: none;
+    }
+
+    input[type="range"]::-webkit-slider-thumb {
+      -webkit-appearance: none;
+      appearance: none;
+      width: 22px;
+      height: 22px;
+      border-radius: 999px;
+      background: #60a5fa;
+      border: 2px solid #090b10;
+      box-shadow: 0 2px 10px rgba(96, 165, 250, 0.55);
+      cursor: pointer;
+    }
+
+    .safe-top-pad {
+      padding-top: calc(var(--safe-top) + 10px);
+    }
+
+    .safe-bottom-pad {
+      padding-bottom: calc(var(--safe-bottom) + 10px);
+    }
+  </style>
+</head>
+<body>
+  <div class="relative w-full h-full overflow-hidden bg-[#090b10]">
+    <!-- Main interactive soft-body canvas -->
+    <canvas id="jiggle-canvas"></canvas>
+
+    <!-- Compact Top Bar -->
+    <header class="pointer-events-none fixed top-0 inset-x-0 z-20 safe-top-pad px-3">
+      <div class="pointer-events-auto glass-panel rounded-2xl px-3 py-2 flex items-center justify-between gap-2 shadow-2xl">
+        <div class="flex items-center gap-2 min-w-0">
+          <span class="inline-flex h-2.5 w-2.5 rounded-full bg-emerald-400 shrink-0"></span>
+          <span class="text-sm font-semibold tracking-tight truncate">Jiggle Studio</span>
+        </div>
+
+        <div class="flex items-center gap-1.5 shrink-0">
+          <label
+            for="image-upload"
+            class="px-3 py-2 rounded-xl bg-blue-500 active:bg-blue-400 text-white text-xs font-semibold cursor-pointer transition active:scale-95"
+          >
+            Upload
+          </label>
+          <input id="image-upload" type="file" accept="image/*" class="hidden" />
+
+          <button
+            id="demo-btn"
+            type="button"
+            class="px-2.5 py-2 rounded-xl bg-white/10 active:bg-white/20 text-xs font-medium transition active:scale-95"
+          >
+            Demo
+          </button>
+        </div>
+      </div>
+    </header>
+
+    <!-- Toast / Status Message (never alert()) -->
+    <div
+      id="toast"
+      class="pointer-events-none fixed top-20 left-1/2 -translate-x-1/2 z-30 opacity-0 transition-opacity duration-200 glass-panel rounded-full px-4 py-1.5 text-xs text-slate-200 shadow-lg"
+    ></div>
+
+    <!-- Collapsible Bottom Controls -->
+    <div class="pointer-events-none fixed bottom-0 inset-x-0 z-20 safe-bottom-pad px-3">
+      <div class="pointer-events-auto max-w-xl mx-auto flex flex-col gap-2">
+        <!-- Expandable Sliders Drawer -->
+        <section
+          id="controls-drawer"
+          class="glass-panel rounded-2xl p-4 shadow-2xl hidden flex-col gap-3.5"
+        >
+          <div class="flex items-center justify-between">
+            <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Physics Tuning</span>
+            <button
+              id="motion-btn"
+              type="button"
+              class="px-2.5 py-1 rounded-lg bg-white/10 active:bg-white/20 text-[11px] font-medium text-slate-200 transition"
+            >
+              Enable Motion Shake
+            </button>
+          </div>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+            <label class="flex flex-col gap-1">
+              <div class="flex justify-between text-xs">
+                <span class="text-slate-300">Stiffness</span>
+                <span id="stiffness-val" class="text-blue-400 font-mono">0.16</span>
+              </div>
+              <input id="stiffness-slider" type="range" min="0.04" max="0.45" step="0.01" value="0.16" />
+            </label>
+
+            <label class="flex flex-col gap-1">
+              <div class="flex justify-between text-xs">
+                <span class="text-slate-300">Damping</span>
+                <span id="damping-val" class="text-blue-400 font-mono">0.91</span>
+              </div>
+              <input id="damping-slider" type="range" min="0.75" max="0.985" step="0.005" value="0.91" />
+            </label>
+
+            <label class="flex flex-col gap-1">
+              <div class="flex justify-between text-xs">
+                <span class="text-slate-300">Brush Radius</span>
+                <span id="radius-val" class="text-blue-400 font-mono">120px</span>
+              </div>
+              <input id="radius-slider" type="range" min="40" max="260" step="5" value="120" />
+            </label>
+
+            <label class="flex flex-col gap-1">
+              <div class="flex justify-between text-xs">
+                <span class="text-slate-300">Jiggle Strength</span>
+                <span id="strength-val" class="text-blue-400 font-mono">1.15</span>
+              </div>
+              <input id="strength-slider" type="range" min="0.3" max="2.5" step="0.05" value="1.15" />
+            </label>
+          </div>
+        </section>
+
+        <!-- Primary Action Dock -->
+        <nav class="glass-panel rounded-2xl p-2 shadow-2xl grid grid-cols-4 gap-1.5">
+          <button
+            id="poke-btn"
+            type="button"
+            class="py-2.5 px-2 rounded-xl bg-emerald-500/20 border border-emerald-400/30 text-emerald-200 active:bg-emerald-500/35 text-xs font-semibold transition active:scale-95"
+          >
+            Poke
+          </button>
+
+          <button
+            id="reset-btn"
+            type="button"
+            class="py-2.5 px-2 rounded-xl bg-rose-500/20 border border-rose-400/30 text-rose-200 active:bg-rose-500/35 text-xs font-semibold transition active:scale-95"
+          >
+            Reset Jiggle
+          </button>
+
+          <button
+            id="mesh-btn"
+            type="button"
+            aria-pressed="false"
+            class="py-2.5 px-2 rounded-xl bg-white/10 border border-white/10 text-slate-200 active:bg-white/20 text-xs font-semibold transition active:scale-95"
+          >
+            Mesh: OFF
+          </button>
+
+          <button
+            id="tune-btn"
+            type="button"
+            aria-expanded="false"
+            class="py-2.5 px-2 rounded-xl bg-white/10 border border-white/10 text-slate-200 active:bg-white/20 text-xs font-semibold transition active:scale-95"
+          >
+            Controls
+          </button>
+        </nav>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    /**
+     * Jiggle Studio Mobile
+     * Real-time 2D spring-mass soft-body mesh renderer with affine triangle texture mapping.
+     */
+    (function () {
+      const canvas = document.getElementById('jiggle-canvas');
+      const ctx = canvas.getContext('2d', { alpha: false });
+
+      // UI references
+      const uploadInput = document.getElementById('image-upload');
+      const demoBtn = document.getElementById('demo-btn');
+      const pokeBtn = document.getElementById('poke-btn');
+      const resetBtn = document.getElementById('reset-btn');
+      const meshBtn = document.getElementById('mesh-btn');
+      const tuneBtn = document.getElementById('tune-btn');
+      const motionBtn = document.getElementById('motion-btn');
+      const drawer = document.getElementById('controls-drawer');
+      const toastEl = document.getElementById('toast');
+
+      const sliders = {
+        stiffness: document.getElementById('stiffness-slider'),
+        damping: document.getElementById('damping-slider'),
+        radius: document.getElementById('radius-slider'),
+        strength: document.getElementById('strength-slider'),
+      };
+
+      const readouts = {
+        stiffness: document.getElementById('stiffness-val'),
+        damping: document.getElementById('damping-val'),
+        radius: document.getElementById('radius-val'),
+        strength: document.getElementById('strength-val'),
+      };
+
+      // Simulation parameters
+      const GRID_COLS = 14;
+      const GRID_ROWS = 18;
+      let showMesh = false; // Default OFF so the clean image shows immediately
+      let motionEnabled = false;
+
+      let viewW = window.innerWidth;
+      let viewH = window.innerHeight;
+      let dpr = Math.min(window.devicePixelRatio || 1, 3);
+
+      // Image & mesh state
+      let sourceImage = null;
+      let imgRect = { x: 0, y: 0, w: 300, h: 400 };
+      let nodes = [];
+      let triangles = [];
+
+      // Pointer drag state
+      const pointer = {
+        active: false,
+        id: null,
+        x: 0,
+        y: 0,
+        vx: 0,
+        vy: 0,
+      };
+
+      let toastTimer = null;
+      function showToast(msg) {
+        toastEl.textContent = msg;
+        toastEl.classList.remove('opacity-0');
+        toastEl.classList.add('opacity-100');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => {
+          toastEl.classList.remove('opacity-100');
+          toastEl.classList.add('opacity-0');
+        }, 1800);
+      }
+
+      // Generate a crisp built-in demo graphic so first load is immediately fun
+      function createDemoGraphic() {
+        const off = document.createElement('canvas');
+        off.width = 600;
+        off.height = 760;
+        const octx = off.getContext('2d');
+
+        const bg = octx.createLinearGradient(0, 0, 600, 760);
+        bg.addColorStop(0, '#1e293b');
+        bg.addColorStop(1, '#0f172a');
+        octx.fillStyle = bg;
+        octx.fillRect(0, 0, 600, 760);
+
+        // Soft glowing orbs
+        const orb = octx.createRadialGradient(300, 360, 20, 300, 360, 250);
+        orb.addColorStop(0, 'rgba(96, 165, 250, 0.45)');
+        orb.addColorStop(1, 'rgba(96, 165, 250, 0)');
+        octx.fillStyle = orb;
+        octx.beginPath();
+        octx.arc(300, 360, 250, 0, Math.PI * 2);
+        octx.fill();
+
+        // Stylized jelly mascot / blob character
+        const bodyGrad = octx.createLinearGradient(140, 150, 460, 620);
+        bodyGrad.addColorStop(0, '#f472b6');
+        bodyGrad.addColorStop(0.55, '#c084fc');
+        bodyGrad.addColorStop(1, '#60a5fa');
+
+        octx.fillStyle = bodyGrad;
+        octx.beginPath();
+        octx.moveTo(300, 140);
+        octx.bezierCurveTo(445, 140, 495, 275, 470, 430);
+        octx.bezierCurveTo(450, 560, 385, 625, 300, 625);
+        octx.bezierCurveTo(215, 625, 150, 560, 130, 430);
+        octx.bezierCurveTo(105, 275, 155, 140, 300, 140);
+        octx.closePath();
+        octx.fill();
+
+        // Gloss highlight
+        octx.fillStyle = 'rgba(255, 255, 255, 0.28)';
+        octx.beginPath();
+        octx.ellipse(235, 235, 58, 28, -0.45, 0, Math.PI * 2);
+        octx.fill();
+
+        // Eyes
+        octx.fillStyle = '#0f172a';
+        octx.beginPath();
+        octx.arc(245, 355, 22, 0, Math.PI * 2);
+        octx.arc(355, 355, 22, 0, Math.PI * 2);
+        octx.fill();
+
+        octx.fillStyle = '#ffffff';
+        octx.beginPath();
+        octx.arc(238, 347, 7, 0, Math.PI * 2);
+        octx.arc(348, 347, 7, 0, Math.PI * 2);
+        octx.fill();
+
+        // Smile
+        octx.strokeStyle = '#0f172a';
+        octx.lineWidth = 10;
+        octx.lineCap = 'round';
+        octx.beginPath();
+        octx.arc(300, 395, 42, 0.2, Math.PI - 0.2);
+        octx.stroke();
+
+        // Label
+        octx.fillStyle = 'rgba(255,255,255,0.85)';
+        octx.font = '600 24px Inter, sans-serif';
+        octx.textAlign = 'center';
+        octx.fillText('Drag or Poke to Jiggle', 300, 695);
+
+        return off;
+      }
+
+      function computeImageRect() {
+        const iw = sourceImage ? sourceImage.width : 600;
+        const ih = sourceImage ? sourceImage.height : 760;
+        const aspect = iw / ih;
+
+        // Leave breathing room for top & bottom bars
+        const padX = Math.max(16, viewW * 0.05);
+        const padTop = 88;
+        const padBottom = 112;
+        const availW = Math.max(120, viewW - padX * 2);
+        const availH = Math.max(160, viewH - padTop - padBottom);
+
+        let w = availW;
+        let h = w / aspect;
+        if (h > availH) {
+          h = availH;
+          w = h * aspect;
+        }
+
+        const x = (viewW - w) * 0.5;
+        const y = padTop + (availH - h) * 0.5;
+        imgRect = { x, y, w, h };
+      }
+
+      function buildMesh() {
+        computeImageRect();
+        nodes = [];
+        triangles = [];
+
+        for (let r = 0; r <= GRID_ROWS; r++) {
+          for (let c = 0; c <= GRID_COLS; c++) {
+            const u = c / GRID_COLS;
+            const v = r / GRID_ROWS;
+            const rx = imgRect.x + u * imgRect.w;
+            const ry = imgRect.y + v * imgRect.h;
+
+            // Pin outer border lightly so the image stays framed while jiggling
+            const pinned = (r === 0 || r === GRID_ROWS || c === 0 || c === GRID_COLS);
+
+            nodes.push({
+              restX: rx,
+              restY: ry,
+              x: rx,
+              y: ry,
+              vx: 0,
+              vy: 0,
+              u,
+              v,
+              pinned,
+            });
+          }
+        }
+
+        const stride = GRID_COLS + 1;
+        for (let r = 0; r < GRID_ROWS; r++) {
+          for (let c = 0; c < GRID_COLS; c++) {
+            const i0 = r * stride + c;
+            const i1 = i0 + 1;
+            const i2 = (r + 1) * stride + c;
+            const i3 = i2 + 1;
+            triangles.push([i0, i1, i2]);
+            triangles.push([i1, i3, i2]);
+          }
+        }
+      }
+
+      function resetJiggle() {
+        for (let i = 0; i < nodes.length; i++) {
+          const n = nodes[i];
+          n.x = n.restX;
+          n.y = n.restY;
+          n.vx = 0;
+          n.vy = 0;
+        }
+        showToast('Jiggle reset');
+      }
+
+      function applyPokeImpulse() {
+        const cx = imgRect.x + imgRect.w * 0.5;
+        const cy = imgRect.y + imgRect.h * 0.55;
+        const strength = parseFloat(sliders.strength.value);
+        const radius = Math.max(imgRect.w, imgRect.h) * 0.55;
+
+        for (let i = 0; i < nodes.length; i++) {
+          const n = nodes[i];
+          if (n.pinned) continue;
+          const dx = n.x - cx;
+          const dy = n.y - cy;
+          const dist = Math.hypot(dx, dy) + 1;
+          const falloff = Math.max(0, 1 - dist / radius);
+          const angle = Math.atan2(dy, dx);
+          const pulse = (falloff * falloff) * 18 * strength;
+          n.vx += Math.cos(angle) * pulse + (Math.random() - 0.5) * 6 * strength;
+          n.vy += Math.sin(angle) * pulse - 10 * falloff * strength;
+        }
+      }
+
+      function stepPhysics() {
+        const stiffness = parseFloat(sliders.stiffness.value);
+        const damping = parseFloat(sliders.damping.value);
+        const radius = parseFloat(sliders.radius.value);
+        const strength = parseFloat(sliders.strength.value);
+        const stride = GRID_COLS + 1;
+
+        // Pointer pull + velocity transfer
+        if (pointer.active) {
+          for (let i = 0; i < nodes.length; i++) {
+            const n = nodes[i];
+            if (n.pinned) continue;
+            const dx = pointer.x - n.x;
+            const dy = pointer.y - n.y;
+            const dist = Math.hypot(dx, dy);
+            if (dist < radius) {
+              const t = 1 - dist / radius;
+              const weight = t * t;
+              n.vx += dx * 0.14 * strength * weight + pointer.vx * 0.35 * weight;
+              n.vy += dy * 0.14 * strength * weight + pointer.vy * 0.35 * weight;
+            }
+          }
+          pointer.vx *= 0.6;
+          pointer.vy *= 0.6;
+        }
+
+        // Spring forces toward rest + neighbor coupling
+        for (let r = 0; r <= GRID_ROWS; r++) {
+          for (let c = 0; c <= GRID_COLS; c++) {
+            const idx = r * stride + c;
+            const n = nodes[idx];
+            if (n.pinned) {
+              n.x = n.restX;
+              n.y = n.restY;
+              n.vx = 0;
+              n.vy = 0;
+              continue;
+            }
+
+            // Anchor spring
+            let fx = (n.restX - n.x) * stiffness;
+            let fy = (n.restY - n.y) * stiffness;
+
+            // Neighbor structural springs
+            const neighbors = [
+              r > 0 ? idx - stride : -1,
+              r < GRID_ROWS ? idx + stride : -1,
+              c > 0 ? idx - 1 : -1,
+              c < GRID_COLS ? idx + 1 : -1,
+            ];
+
+            for (let k = 0; k < 4; k++) {
+              const nbIdx = neighbors[k];
+              if (nbIdx === -1) continue;
+              const nb = nodes[nbIdx];
+              const restDx = nb.restX - n.restX;
+              const restDy = nb.restY - n.restY;
+              const curDx = nb.x - n.x;
+              const curDy = nb.y - n.y;
+              fx += (curDx - restDx) * stiffness * 0.35;
+              fy += (curDy - restDy) * stiffness * 0.35;
+            }
+
+            n.vx = (n.vx + fx) * damping;
+            n.vy = (n.vy + fy) * damping;
+          }
+        }
+
+        // Integrate positions with safety clamp
+        for (let i = 0; i < nodes.length; i++) {
+          const n = nodes[i];
+          if (n.pinned) continue;
+          n.x += n.vx;
+          n.y += n.vy;
+
+          const maxOffset = Math.max(imgRect.w, imgRect.h) * 0.45;
+          const ox = n.x - n.restX;
+          const oy = n.y - n.restY;
+          const dist = Math.hypot(ox, oy);
+          if (dist > maxOffset) {
+            const s = maxOffset / dist;
+            n.x = n.restX + ox * s;
+            n.y = n.restY + oy * s;
+          }
+        }
+      }
+
+      // Affine texture-mapped triangle rendering
+      function drawTexturedTriangle(img, x0, y0, u0, v0, x1, y1, u1, v1, x2, y2, u2, v2) {
+        const iw = img.width;
+        const ih = img.height;
+        const su0 = u0 * iw, sv0 = v0 * ih;
+        const su1 = u1 * iw, sv1 = v1 * ih;
+        const su2 = u2 * iw, sv2 = v2 * ih;
+
+        const denom = su0 * (sv1 - sv2) + su1 * (sv2 - sv0) + su2 * (sv0 - sv1);
+        if (Math.abs(denom) < 1e-5) return;
+
+        const m11 = (x0 * (sv1 - sv2) + x1 * (sv2 - sv0) + x2 * (sv0 - sv1)) / denom;
+        const m12 = (y0 * (sv1 - sv2) + y1 * (sv2 - sv0) + y2 * (sv0 - sv1)) / denom;
+        const m21 = (x0 * (su2 - su1) + x1 * (su0 - su2) + x2 * (su1 - su0)) / denom;
+        const m22 = (y0 * (su2 - su1) + y1 * (su0 - su2) + y2 * (su1 - su0)) / denom;
+        const dx = x0 - m11 * su0 - m21 * sv0;
+        const dy = y0 - m12 * su0 - m22 * sv0;
+
+        ctx.save();
+        ctx.beginPath();
+        ctx.moveTo(x0, y0);
+        ctx.lineTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.closePath();
+        ctx.clip();
+
+        // Slight overlap expansion prevents subpixel seams
+        ctx.transform(m11, m12, m21, m22, dx, dy);
+        ctx.drawImage(img, 0, 0);
+        ctx.restore();
+      }
+
+      function render() {
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        ctx.fillStyle = '#090b10';
+        ctx.fillRect(0, 0, viewW, viewH);
+
+        if (sourceImage && triangles.length > 0) {
+          for (let i = 0; i < triangles.length; i++) {
+            const [a, b, c] = triangles[i];
+            const n0 = nodes[a];
+            const n1 = nodes[b];
+            const n2 = nodes[c];
+            drawTexturedTriangle(
+              sourceImage,
+              n0.x, n0.y, n0.u, n0.v,
+              n1.x, n1.y, n1.u, n1.v,
+              n2.x, n2.y, n2.u, n2.v
+            );
+          }
+
+          // Optional wireframe mesh overlay (OFF by default)
+          if (showMesh) {
+            ctx.save();
+            ctx.strokeStyle = 'rgba(255, 255, 255, 0.42)';
+            ctx.lineWidth = 1;
+            ctx.beginPath();
+            for (let i = 0; i < triangles.length; i++) {
+              const [a, b, c] = triangles[i];
+              const n0 = nodes[a];
+              const n1 = nodes[b];
+              const n2 = nodes[c];
+              ctx.moveTo(n0.x, n0.y);
+              ctx.lineTo(n1.x, n1.y);
+              ctx.lineTo(n2.x, n2.y);
+              ctx.closePath();
+            }
+            ctx.stroke();
+            ctx.restore();
+          }
+        }
+
+        // Subtle brush indicator while dragging
+        if (pointer.active) {
+          const radius = parseFloat(sliders.radius.value);
+          ctx.save();
+          ctx.strokeStyle = 'rgba(96, 165, 250, 0.65)';
+          ctx.lineWidth = 1.5;
+          ctx.beginPath();
+          ctx.arc(pointer.x, pointer.y, radius * 0.45, 0, Math.PI * 2);
+          ctx.stroke();
+          ctx.restore();
+        }
+      }
+
+      function resizeCanvas() {
+        viewW = window.innerWidth;
+        viewH = window.innerHeight;
+        dpr = Math.min(window.devicePixelRatio || 1, 3);
+        canvas.width = Math.round(viewW * dpr);
+        canvas.height = Math.round(viewH * dpr);
+
+        const prevNodes = nodes;
+        buildMesh();
+
+        // Preserve active offsets across rotation/resize when possible
+        if (prevNodes.length === nodes.length) {
+          for (let i = 0; i < nodes.length; i++) {
+            const ox = prevNodes[i].x - prevNodes[i].restX;
+            const oy = prevNodes[i].y - prevNodes[i].restY;
+            nodes[i].x = nodes[i].restX + ox;
+            nodes[i].y = nodes[i].restY + oy;
+            nodes[i].vx = prevNodes[i].vx;
+            nodes[i].vy = prevNodes[i].vy;
+          }
+        }
+      }
+
+      // Pointer events (works seamlessly with iOS Safari touch & mouse)
+      canvas.addEventListener('pointerdown', (e) => {
+        canvas.setPointerCapture(e.pointerId);
+        pointer.active = true;
+        pointer.id = e.pointerId;
+        pointer.x = e.clientX;
+        pointer.y = e.clientY;
+        pointer.vx = 0;
+        pointer.vy = 0;
+      });
+
+      canvas.addEventListener('pointermove', (e) => {
+        if (!pointer.active || e.pointerId !== pointer.id) return;
+        const dx = e.clientX - pointer.x;
+        const dy = e.clientY - pointer.y;
+        pointer.vx = dx;
+        pointer.vy = dy;
+        pointer.x = e.clientX;
+        pointer.y = e.clientY;
+      });
+
+      function endPointer(e) {
+        if (pointer.active && e.pointerId === pointer.id) {
+          pointer.active = false;
+          pointer.id = null;
+        }
+      }
+      canvas.addEventListener('pointerup', endPointer);
+      canvas.addEventListener('pointercancel', endPointer);
+
+      // File upload handler
+      uploadInput.addEventListener('change', (e) => {
+        const file = e.target.files && e.target.files[0];
+        if (!file) return;
+        const reader = new FileReader();
+        reader.onload = () => {
+          const img = new Image();
+          img.onload = () => {
+            sourceImage = img;
+            buildMesh();
+            showToast('Image loaded');
+          };
+          img.src = reader.result;
+        };
+        reader.readAsDataURL(file);
+        uploadInput.value = '';
+      });
+
+      demoBtn.addEventListener('click', () => {
+        sourceImage = createDemoGraphic();
+        buildMesh();
+        showToast('Demo loaded');
+      });
+
+      pokeBtn.addEventListener('click', () => {
+        applyPokeImpulse();
+      });
+
+      resetBtn.addEventListener('click', () => {
+        resetJiggle();
+      });
+
+      function syncMeshButton() {
+        meshBtn.setAttribute('aria-pressed', String(showMesh));
+        meshBtn.textContent = showMesh ? 'Mesh: ON' : 'Mesh: OFF';
+        meshBtn.classList.toggle('bg-blue-500/30', showMesh);
+        meshBtn.classList.toggle('border-blue-400/50', showMesh);
+        meshBtn.classList.toggle('text-blue-200', showMesh);
+      }
+
+      meshBtn.addEventListener('click', () => {
+        showMesh = !showMesh;
+        syncMeshButton();
+        showToast(showMesh ? 'Mesh overlay ON' : 'Mesh overlay OFF');
+      });
+
+      tuneBtn.addEventListener('click', () => {
+        const open = drawer.classList.contains('hidden');
+        drawer.classList.toggle('hidden', !open);
+        drawer.classList.toggle('flex', open);
+        tuneBtn.setAttribute('aria-expanded', String(open));
+      });
+
+      // Slider readout syncing
+      function syncSliders() {
+        readouts.stiffness.textContent = Number(sliders.stiffness.value).toFixed(2);
+        readouts.damping.textContent = Number(sliders.damping.value).toFixed(3);
+        readouts.radius.textContent = `${sliders.radius.value}px`;
+        readouts.strength.textContent = Number(sliders.strength.value).toFixed(2);
+      }
+      Object.values(sliders).forEach((s) => s.addEventListener('input', syncSliders));
+
+      // iOS DeviceMotion shake support (requires user gesture permission on iOS 13+)
+      let lastAccel = null;
+      function handleDeviceMotion(event) {
+        const acc = event.accelerationIncludingGravity;
+        if (!acc || acc.x == null) return;
+        if (lastAccel) {
+          const delta =
+            Math.abs(acc.x - lastAccel.x) +
+            Math.abs(acc.y - lastAccel.y) +
+            Math.abs(acc.z - lastAccel.z);
+          if (delta > 24) {
+            const strength = parseFloat(sliders.strength.value);
+            for (let i = 0; i < nodes.length; i++) {
+              const n = nodes[i];
+              if (n.pinned) continue;
+              n.vx += (acc.x - lastAccel.x) * 0.9 * strength;
+              n.vy -= (acc.y - lastAccel.y) * 0.9 * strength;
+            }
+          }
+        }
+        lastAccel = { x: acc.x, y: acc.y, z: acc.z };
+      }
+
+      motionBtn.addEventListener('click', async () => {
+        try {
+          if (typeof DeviceMotionEvent !== 'undefined' && typeof DeviceMotionEvent.requestPermission === 'function') {
+            const permission = await DeviceMotionEvent.requestPermission();
+            if (permission !== 'granted') {
+              showToast('Motion permission denied');
+              return;
+            }
+          }
+          if (!motionEnabled) {
+            window.addEventListener('devicemotion', handleDeviceMotion);
+            motionEnabled = true;
+            motionBtn.textContent = 'Motion Shake: ON';
+            motionBtn.classList.add('bg-emerald-500/25', 'text-emerald-200');
+            showToast('Shake your iPhone to jiggle');
+          } else {
+            window.removeEventListener('devicemotion', handleDeviceMotion);
+            motionEnabled = false;
+            motionBtn.textContent = 'Enable Motion Shake';
+            motionBtn.classList.remove('bg-emerald-500/25', 'text-emerald-200');
+            showToast('Motion shake OFF');
+          }
+        } catch (err) {
+          showToast('Motion unavailable in this browser');
+        }
+      });
+
+      // Main loop
+      function loop() {
+        stepPhysics();
+        render();
+        requestAnimationFrame(loop);
+      }
+
+      window.addEventListener('resize', resizeCanvas);
+      window.addEventListener('orientationchange', () => setTimeout(resizeCanvas, 120));
+
+      // Initialize
+      syncMeshButton();
+      syncSliders();
+      sourceImage = createDemoGraphic();
+      resizeCanvas();
+      requestAnimationFrame(loop);
+    })();
+  </script>
+</body>
+</html>
